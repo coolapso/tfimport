@@ -1091,6 +1091,8 @@ func resolveCustomextractAWSImportID(ctx *ProviderContext, resourceType string, 
 		return ""
 	case "aws_lambda_layer_version":
 		return lookupLambdaLayerVersionArn(ctx, config)
+	case "aws_lambda_event_source_mapping":
+		return lookupLambdaEventSourceMappingUUID(ctx, config)
 	case "aws_s3_object":
 		// Imports as `bucket/key`; the bucket is often a reference to an aws_s3_bucket in the same plan.
 		bucket := resolveAttribute(ctx, config, "bucket")
@@ -2283,4 +2285,45 @@ func lookupLambdaLayerVersionArn(ctx *ProviderContext, config map[string]any) st
 		return ""
 	}
 	return aws.ToString(latest.LayerVersionArn)
+}
+
+// lookupLambdaEventSourceMappingUUID resolves the UUID of an existing event source
+// mapping, which is its import ID, by listing the mappings of the function for the
+// configured event source. The function is usually a reference to an
+// aws_lambda_function in the same plan and therefore computed.
+func lookupLambdaEventSourceMappingUUID(ctx *ProviderContext, config map[string]any) string {
+	functionName := resolveAttribute(ctx, config, "function_name")
+	eventSourceArn := resolveAttribute(ctx, config, "event_source_arn")
+	if functionName == "" || eventSourceArn == "" || ctx == nil {
+		return ""
+	}
+	awsClient := ctx.GetAWSClient()
+	if awsClient == nil || awsClient.LambdaClient == nil {
+		return ""
+	}
+
+	var uuids []string
+	paginator := lambda.NewListEventSourceMappingsPaginator(awsClient.LambdaClient, &lambda.ListEventSourceMappingsInput{
+		FunctionName:   aws.String(functionName),
+		EventSourceArn: aws.String(eventSourceArn),
+	})
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx.Context)
+		if err != nil {
+			log.Printf("Warning: failed to list event source mappings of %q for %q: %v\n", functionName, eventSourceArn, err)
+			return ""
+		}
+		for _, m := range page.EventSourceMappings {
+			uuids = append(uuids, aws.ToString(m.UUID))
+		}
+	}
+
+	if len(uuids) > 1 {
+		log.Printf("Warning: found multiple event source mappings of %q for %q. Cannot unambiguously resolve ID.\n", functionName, eventSourceArn)
+		return ""
+	}
+	if len(uuids) == 1 {
+		return uuids[0]
+	}
+	return ""
 }
