@@ -193,3 +193,10 @@ func TestResolveAttributeWithinModuleInstance(t *testing.T) {
 		})
 	}
 }
+
+func TestS3ObjectImportID(t *testing.T) {
+	config := map[string]any{"bucket": "my-bucket", "key": "env/app/payload.zip"}
+	if got := GetImportID(nil, "aws_s3_object", config); got != "my-bucket/env/app/payload.zip" {
+		t.Errorf("GetImportID(aws_s3_object) = %q", got)
+	}
+}

@@ -1096,6 +1096,14 @@ func resolveCustomextractAWSImportID(ctx *ProviderContext, resourceType string, 
 			}
 		}
 		return ""
+	case "aws_s3_object":
+		// Imports as `bucket/key`; the bucket is often a reference to an aws_s3_bucket in the same plan.
+		bucket := resolveAttribute(ctx, config, "bucket")
+		key, _ := config["key"].(string)
+		if bucket != "" && key != "" {
+			return fmt.Sprintf("%s/%s", bucket, key)
+		}
+		return ""
 	case "aws_lb":
 		name := resolveAttribute(ctx, config, "name")
 		if name != "" && ctx != nil {
