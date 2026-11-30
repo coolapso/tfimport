@@ -1994,21 +1994,25 @@ func resolveCustomextractAWSImportID(ctx *ProviderContext, resourceType string, 
 // To bypass this, this function traces the terraform configuration Expressions to find
 // the referenced resource (e.g., aws_iam_policy.my_policy) and recursively calls
 // GetImportID on it to hydrate the missing attribute.
+//
+// Resources inside modules are supported: configuration addresses and references are
+// relative to their module, so both are resolved within the current resource's module
+// instance (e.g. module.lambda["alpha"]) and never matched against another instance.
 func resolveAttribute(ctx *ProviderContext, config map[string]any, attr string) string {
 	if val, ok := config[attr].(string); ok && val != "" {
 		return val
 	}
 
-	if ctx == nil || ctx.Plan == nil || ctx.CurrentResource == nil {
+	if ctx == nil || ctx.Plan == nil || ctx.Plan.Config == nil || ctx.CurrentResource == nil {
 		return ""
 	}
+	current := ctx.CurrentResource
+	modAddr := current.ModuleAddress
 
 	// The CurrentResource Address includes indices (e.g. aws_iam_role_policy_attachment.att["sandbox"])
 	// but the ConfigResource Address does not. We need to strip all indices.
-	re := regexp.MustCompile(`\[[^\]]+\]`)
-	baseAddress := re.ReplaceAllString(ctx.CurrentResource.Address, "")
-
-	cfgRes := findConfigResource(ctx.Plan.Config.RootModule, baseAddress)
+	cfgMod := findConfigModule(ctx.Plan.Config.RootModule, modAddr)
+	cfgRes := findConfigResource(cfgMod, indexRe.ReplaceAllString(localAddress(current.Address, modAddr), ""))
 	if cfgRes == nil {
 		return ""
 	}
@@ -2034,58 +2038,108 @@ func resolveAttribute(ctx *ProviderContext, config map[string]any, attr string) 
 		// example 1: aws_iam_policy.policy.arn
 		// example 2: aws_iam_policy.policy
 		parts := strings.Split(ref, ".")
-		if len(parts) >= 2 {
-			var refAddress string
-			var expectedAttr string
+		if len(parts) < 2 {
+			continue
+		}
+		var refAddress string
+		var expectedAttr string
 
-			// Does it end with an attribute we recognize?
-			lastPart := parts[len(parts)-1]
-			if lastPart == "arn" || lastPart == "id" || lastPart == "name" {
-				refAddress = strings.Join(parts[:len(parts)-1], ".")
-				expectedAttr = lastPart
-			} else {
-				refAddress = ref
-				// Default to standard GetImportID hydration logic which usually returns ARN/ID/Name
-				expectedAttr = ""
+		// Does it end with an attribute we recognize?
+		lastPart := parts[len(parts)-1]
+		if lastPart == "arn" || lastPart == "id" || lastPart == "name" {
+			refAddress = strings.Join(parts[:len(parts)-1], ".")
+			expectedAttr = lastPart
+		} else {
+			refAddress = ref
+			// Default to standard GetImportID hydration logic which usually returns ARN/ID/Name
+			expectedAttr = ""
+		}
+
+		// We only support resolving attributes from other resources created in same plan
+		for _, rc := range ctx.Plan.ResourceChanges {
+			if !referencesResourceChange(refAddress, current, rc) {
+				continue
 			}
-			// References may carry an index (e.g. aws_s3_bucket.this[0].id); strip it so it
-			// can be matched against the base address of the resource changes below.
-			refAddress = re.ReplaceAllString(refAddress, "")
 
-			// We only support resolving attributes from other resources created in same plan
-			for _, rc := range ctx.Plan.ResourceChanges {
-				// We need to match the base address.
-				// e.g. rc.Address is aws_iam_policy.policy["sandbox"] and refAddress is aws_iam_policy.policy
-				rcBaseAddress := re.ReplaceAllString(rc.Address, "")
-
-				if rcBaseAddress == refAddress {
-					// Check if this resource shares the same index, or if it doesn't have an index
-					if rc.Index != nil && ctx.CurrentResource.Index != nil {
-						if rc.Index != ctx.CurrentResource.Index {
-							continue
-						}
-					}
-
-					after, ok := rc.Change.After.(map[string]any)
-					if ok {
-						if expectedAttr != "" {
-							if attrVal, ok := after[expectedAttr].(string); ok && attrVal != "" {
-								return attrVal
-							}
-						}
-
-						// Compute the ID using our normal hydration logic
-						id := GetImportID(ctx, rc.Type, after)
-						if id != "" && id != MessageProviderNotSupported {
-							return id
-						}
-					}
+			after, ok := rc.Change.After.(map[string]any)
+			if !ok {
+				continue
+			}
+			if expectedAttr != "" {
+				if attrVal, ok := after[expectedAttr].(string); ok && attrVal != "" {
+					return attrVal
 				}
+			}
+
+			// Compute the ID using our normal hydration logic, tracing from the referenced
+			// resource so that its own computed attributes resolve within its module.
+			ctx.CurrentResource = rc
+			id := GetImportID(ctx, rc.Type, after)
+			ctx.CurrentResource = current
+			if id != "" && id != MessageProviderNotSupported {
+				return id
 			}
 		}
 	}
 
 	return ""
+}
+
+var indexRe = regexp.MustCompile(`\[[^\]]+\]`)
+
+// localAddress returns a resource address relative to its module, e.g.
+// module.lambda["alpha"].aws_iam_role.this becomes aws_iam_role.this.
+func localAddress(address, modAddr string) string {
+	if modAddr == "" {
+		return address
+	}
+	return strings.TrimPrefix(address, modAddr+".")
+}
+
+// referencesResourceChange reports whether refAddress, a reference found in the
+// configuration of current (e.g. aws_iam_policy.policy or aws_iam_policy.policy[0]),
+// points at rc. Both must live in the same module instance.
+func referencesResourceChange(refAddress string, current, rc *tfjson.ResourceChange) bool {
+	if rc.ModuleAddress != current.ModuleAddress {
+		return false
+	}
+	rcLocal := localAddress(rc.Address, rc.ModuleAddress)
+
+	// An indexed reference names exactly one instance.
+	if strings.HasSuffix(refAddress, "]") {
+		return rcLocal == refAddress
+	}
+
+	// An unindexed reference matches every instance; when both are indexed, assume
+	// they correspond (e.g. resources sharing the same for_each).
+	if indexRe.ReplaceAllString(rcLocal, "") != refAddress {
+		return false
+	}
+	if rc.Index != nil && current.Index != nil && rc.Index != current.Index {
+		return false
+	}
+	return true
+}
+
+// findConfigModule returns the configuration of the module at modAddr
+// (e.g. module.a["x"].module.b[0]), or the root module when modAddr is empty.
+func findConfigModule(root *tfjson.ConfigModule, modAddr string) *tfjson.ConfigModule {
+	mod := root
+	if modAddr == "" {
+		return mod
+	}
+	parts := strings.Split(indexRe.ReplaceAllString(modAddr, ""), ".")
+	for i := 0; i+1 < len(parts); i += 2 {
+		if mod == nil || parts[i] != "module" {
+			return nil
+		}
+		call, ok := mod.ModuleCalls[parts[i+1]]
+		if !ok || call == nil {
+			return nil
+		}
+		mod = call.Module
+	}
+	return mod
 }
 
 func findConfigResource(mod *tfjson.ConfigModule, address string) *tfjson.ConfigResource {
@@ -2095,11 +2149,6 @@ func findConfigResource(mod *tfjson.ConfigModule, address string) *tfjson.Config
 	for _, res := range mod.Resources {
 		if res.Address == address {
 			return res
-		}
-	}
-	for _, call := range mod.ModuleCalls {
-		if found := findConfigResource(call.Module, address); found != nil {
-			return found
 		}
 	}
 	return nil
