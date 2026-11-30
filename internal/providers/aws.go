@@ -9,20 +9,22 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 )
 
 type AWSClientContext struct {
-	Config    *aws.Config
-	AccountID string
-	Region    string
-	Partition string
-	EC2Client *ec2.Client
-	IAMClient *iam.Client
-	SNSClient *sns.Client
-	SQSClient *sqs.Client
+	Config       *aws.Config
+	AccountID    string
+	Region       string
+	Partition    string
+	EC2Client    *ec2.Client
+	IAMClient    *iam.Client
+	LambdaClient *lambda.Client
+	SNSClient    *sns.Client
+	SQSClient    *sqs.Client
 }
 
 func (p *ProviderContext) GetAWSClient() *AWSClientContext {
@@ -34,13 +36,14 @@ func (p *ProviderContext) GetAWSClient() *AWSClientContext {
 		}
 
 		clientCtx := &AWSClientContext{
-			Config:    &awsCfg,
-			Region:    awsCfg.Region,
-			Partition: "aws", // Default fallback
-			EC2Client: ec2.NewFromConfig(awsCfg),
-			IAMClient: iam.NewFromConfig(awsCfg),
-			SNSClient: sns.NewFromConfig(awsCfg),
-			SQSClient: sqs.NewFromConfig(awsCfg),
+			Config:       &awsCfg,
+			Region:       awsCfg.Region,
+			Partition:    "aws", // Default fallback
+			EC2Client:    ec2.NewFromConfig(awsCfg),
+			IAMClient:    iam.NewFromConfig(awsCfg),
+			LambdaClient: lambda.NewFromConfig(awsCfg),
+			SNSClient:    sns.NewFromConfig(awsCfg),
+			SQSClient:    sqs.NewFromConfig(awsCfg),
 		}
 
 		if os.Getenv("AWS_PARTITION") != "" {

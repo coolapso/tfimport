@@ -10,6 +10,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	"github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	tfjson "github.com/hashicorp/terraform-json"
@@ -1088,14 +1090,7 @@ func resolveCustomextractAWSImportID(ctx *ProviderContext, resourceType string, 
 		}
 		return ""
 	case "aws_lambda_layer_version":
-		name := resolveAttribute(ctx, config, "name")
-		if name != "" && ctx != nil {
-			awsClient := ctx.GetAWSClient()
-			if awsClient != nil && awsClient.AccountID != "" && awsClient.Region != "" {
-				return fmt.Sprintf("arn:%s:lambda:%s:%s:layer-version/%s", awsClient.Partition, awsClient.Region, awsClient.AccountID, name)
-			}
-		}
-		return ""
+		return lookupLambdaLayerVersionArn(ctx, config)
 	case "aws_s3_object":
 		// Imports as `bucket/key`; the bucket is often a reference to an aws_s3_bucket in the same plan.
 		bucket := resolveAttribute(ctx, config, "bucket")
@@ -2253,4 +2248,39 @@ func resolveS3BucketSubResourceID(ctx *ProviderContext, config map[string]any) s
 		return fmt.Sprintf("%s,%s", bucket, owner)
 	}
 	return bucket
+}
+
+// lookupLambdaLayerVersionArn resolves the ARN of an existing layer version
+// (arn:...:layer:<layer_name>:<version>), which is its import ID. The version
+// number is assigned by AWS, so the latest version of the layer is used.
+func lookupLambdaLayerVersionArn(ctx *ProviderContext, config map[string]any) string {
+	layerName := resolveAttribute(ctx, config, "layer_name")
+	if layerName == "" || ctx == nil {
+		return ""
+	}
+	awsClient := ctx.GetAWSClient()
+	if awsClient == nil || awsClient.LambdaClient == nil {
+		return ""
+	}
+
+	var latest *lambdatypes.LayerVersionsListItem
+	paginator := lambda.NewListLayerVersionsPaginator(awsClient.LambdaClient, &lambda.ListLayerVersionsInput{
+		LayerName: aws.String(layerName),
+	})
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx.Context)
+		if err != nil {
+			log.Printf("Warning: failed to list versions of lambda layer %q: %v\n", layerName, err)
+			return ""
+		}
+		for i := range page.LayerVersions {
+			if latest == nil || page.LayerVersions[i].Version > latest.Version {
+				latest = &page.LayerVersions[i]
+			}
+		}
+	}
+	if latest == nil {
+		return ""
+	}
+	return aws.ToString(latest.LayerVersionArn)
 }
