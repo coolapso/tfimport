@@ -21,7 +21,7 @@ builds:
 
 aurs:
   - name: tfimport-bin
-    homepage: "https://tfimport.cooolapso.sh"
+    homepage: "https://tfimport.coolapso.sh"
     description: "The auto-pilot for tfimports"
     maintainers:
       - "coolapso <coolapso@coolapso.tech>"
@@ -30,8 +30,22 @@ aurs:
     private_key: "{{ .Env.AUR_KEY }}"
     git_url: "ssh://aur@aur.archlinux.org/tfimport-bin.git"
     skip_upload: auto
+
+brews:
+  - name: tfimport
+    homepage: "https://tfimport.coolapso.sh"
+    description: "The auto-pilot for tfimports"
+    license: "MIT"
+    directory: Formula
+    repository:
+      owner: coolapso
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    test: |
+      system "#{bin}/tfimport", "--help"
+
 nfpms:
-  - homepage: "https://tfimport.cooolapso.sh"
+  - homepage: "https://tfimport.coolapso.sh"
     maintainer: "coolapso <coolapso@coolapso.tech>"
     description: "The auto-pilot for tfimports"
     license: "MIT"

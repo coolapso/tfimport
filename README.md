@@ -18,6 +18,11 @@ Instead of manually hunting down the correct `terraform import` string format fo
 
 ## 📦 Installation
 
+### Homebrew (macOS / Linux)
+```bash
+brew install coolapso/tap/tfimport
+```
+
 ### Arch Linux (AUR)
 You can install `tfimport` from the Arch User Repository using your favorite AUR helper (e.g., `yay`, `paru`):
 ```bash
