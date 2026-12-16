@@ -253,6 +253,7 @@
                 <div class="border-b border-gray-200 dark:border-gray-700 mb-6">
                     <nav class="-mb-px flex space-x-8 overflow-x-auto" aria-label="Tabs" id="install-tabs">
                         <button class="install-tab-btn border-indigo-500 text-indigo-600 dark:text-indigo-400 whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm" data-target="tab-script">macOS / Linux</button>
+                        <button class="install-tab-btn border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300 whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm" data-target="tab-brew">Homebrew</button>
                         <button class="install-tab-btn border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300 whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm" data-target="tab-windows">Windows</button>
                         <button class="install-tab-btn border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300 whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm" data-target="tab-arch">Arch Linux</button>
                         <button class="install-tab-btn border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300 dark:text-gray-400 dark:hover:text-gray-300 whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm" data-target="tab-debian">Debian</button>
@@ -268,6 +269,13 @@
                         <h3 class="text-xl font-bold mb-4 dark:text-white">macOS / Linux (Install Script)</h3>
                         <p class="text-gray-600 dark:text-gray-300 mb-4">Automatically detects OS/arch and installs to <code class="bg-gray-200 dark:bg-gray-600 px-1 py-0.5 rounded text-sm">/usr/local/bin</code>.</p>
                         <div class="bg-gray-900 rounded-lg p-4 font-mono text-sm text-green-400 overflow-x-auto whitespace-pre">curl -sL https://raw.githubusercontent.com/coolapso/tfimport/main/docs/install.sh | sudo bash</div>
+                    </div>
+
+                    <!-- Homebrew -->
+                    <div id="tab-brew" class="install-tab-content hidden">
+                        <h3 class="text-xl font-bold mb-4 dark:text-white">Homebrew (macOS / Linux)</h3>
+                        <p class="text-gray-600 dark:text-gray-300 mb-4">Available from the <a href="https://github.com/coolapso/homebrew-tap" class="text-indigo-600 dark:text-indigo-400 hover:underline">coolapso tap</a>.</p>
+                        <div class="bg-gray-900 rounded-lg p-4 font-mono text-sm text-green-400 overflow-x-auto whitespace-pre">brew install coolapso/tap/tfimport</div>
                     </div>
 
                     <!-- Windows -->
